@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIF Receipt Generator</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX transformation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            background-color: #f3f4f6; /* slate-100 */
+        }
+        
+        /* Print Styles */
+        @media print {
+            @page {
+                margin: 0.5cm;
+                size: landscape;
+            }
+            body {
+                background: white;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                margin: 0;
+                padding: 0;
+            }
+            /* Ensure background graphics/colors are printed */
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            
+            /* Custom print overrides for the voucher preview */
+            .print-reset {
+                transform: none !important;
+                width: 100% !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: none !important;
+                box-shadow: none !important;
+            }
+            .print-container {
+                 width: 100% !important;
+                 height: auto !important;
+                 display: block !important;
+            }
+        }
+
+        /* Animations */
+        @keyframes fade-in {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .animate-fade-in {
+            animation: fade-in 0.2s ease-out forwards;
+        }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "react/": "https://aistudiocdn.com/react@^19.2.0/"
+  }
+}
+</script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-presets="react,typescript">
+        const { useState, useEffect, useLayoutEffect, useRef } = React;
+
+        // --- Types & Constants ---
+
+        // (Simulating interfaces for Babel TypeScript preset to ignore)
+        /*
+        type PaymentMode = 'Cash' | 'Cheque' | 'DD' | 'Transfer';
+        interface VoucherData { ... }
+        */
+
+        const initialVoucherData = {
+          organizationName: 'SUNYATEE INTERNATIONAL FOUNDATION',
+          organizationAddress: 'CIN: U85300TG2019NPL136990 Regd. Office: S Yr. No 11.28, Beside Ayappa temple, Hyderabad, Telangana - 502103.',
+          serialNo: '4261',
+          date: new Date().toISOString().substring(0, 10),
+          receivedFrom: '',
+          towards: '',
+          amount: 5000.00,
+          paymentMode: 'Cash',
+          chequeDDNo: '',
+          branchOffice: '',
+          currencySymbol: '₹',
+        };
+
+        // --- Utilities ---
+
+        function numberToWords(n) {
+            const a = ['', 'One ', 'Two ', 'Three ', 'Four ', 'Five ', 'Six ', 'Seven ', 'Eight ', 'Nine ', 'Ten ', 'Eleven ', 'Twelve ', 'Thirteen ', 'Fourteen ', 'Fifteen ', 'Sixteen ', 'Seventeen ', 'Eighteen ', 'Nineteen '];
+            const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+            if (n >= 1000000000) return 'AMOUNT TOO LARGE';
+
+            const num = ('000000000' + n.toFixed(2)).slice(-12).split('.');
+            let integer = num[0];
+            const decimal = num[1];
+
+            let str = '';
+
+            const append = (val, label) => {
+                let tempStr = '';
+                let numVal = parseInt(val, 10);
+                if (numVal === 0) return '';
+                
+                if (numVal < 20) {
+                    tempStr = a[numVal];
+                } else {
+                    tempStr = b[Math.floor(numVal / 10)] + ' ' + a[numVal % 10];
+                }
+                return tempStr.trim() + ' ' + label + ' ';
+            };
+
+            // Crores
+            const crores = integer.substring(0, 2);
+            str += append(crores, 'CRORE');
+            integer = integer.substring(2);
+
+            // Lakhs
+            const lakhs = integer.substring(0, 2);
+            str += append(lakhs, 'LAKH');
+            integer = integer.substring(2);
+
+            // Thousands
+            const thousands = integer.substring(0, 2);
+            str += append(thousands, 'THOUSAND');
+            integer = integer.substring(2);
+
+            // Hundreds
+            const hundreds = integer.substring(0, 1);
+            str += append(hundreds, 'HUNDRED');
+            integer = integer.substring(1);
+
+            // Tens and Ones
+            const tensOnes = parseInt(integer.substring(0, 2), 10);
+            if (tensOnes) {
+                if (str.length > 0) {
+                    str += 'AND ';
+                }
+                if (tensOnes < 20) {
+                    str += a[tensOnes];
+                } else {
+                    str += b[Math.floor(tensOnes / 10)] + ' ' + a[tensOnes % 10];
+                }
+            }
+            
+            str = str.replace(/\s+/g, ' ').trim();
+            
+            // Handle Paise
+            if (parseInt(decimal, 10) > 0) {
+                const paise = parseInt(decimal, 10);
+                let paiseWords = '';
+                if (paise < 20) {
+                    paiseWords = a[paise];
+                } else {
+                    paiseWords = b[Math.floor(paise / 10)] + ' ' + a[paise % 10];
+                }
+                str += (str.length > 0 ? ' AND ' : '') + paiseWords.trim() + ' PAISE';
+            }
+            
+            str += ' ONLY.';
+
+            if (str.length <= ' ONLY.'.length) return 'ZERO ONLY.';
+            return str.toUpperCase();
+        }
+
+        // --- Components ---
+
+        const VoucherForm = ({ data, onChange, onPrint }) => {
+          const handleChange = (e) => {
+            const { name, value, type } = e.target;
+            let newValue = value;
+
+            if (type === 'number') {
+              newValue = parseFloat(value);
+            }
+
+            onChange({
+              ...data,
+              [name]: newValue,
+            });
+          };
+
+          return (
+            <div className="bg-white p-6 rounded-xl shadow-lg border border-gray-100">
+              <div className="flex justify-between items-center mb-6">
+                <h2 className="text-2xl font-bold text-indigo-700">Voucher Details</h2>
+                <button
+                  onClick={onPrint}
+                  className="hidden md:block py-2 px-6 rounded-lg text-white font-semibold bg-indigo-600 hover:bg-indigo-700 transition shadow-md"
+                >
+                  Print Voucher
+                </button>
+              </div>
+
+              <form className="space-y-6">
+                {/* Organization Details */}
+                <div className="border-b border-gray-200 pb-6">
+                  <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-4">Organization</h3>
+                  <div className="grid grid-cols-1 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Organization Name</label>
+                      <input
+                        type="text"
+                        name="organizationName"
+                        value={data.organizationName}
+                        onChange={handleChange}
+                        className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Regd. Office / CIN</label>
+                      <input
+                        type="text"
+                        name="organizationAddress"
+                        value={data.organizationAddress}
+                        onChange={handleChange}
+                        className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Basic Info */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Serial No.</label>
+                    <input
+                      type="text"
+                      name="serialNo"
+                      value={data.serialNo}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                    <input
+                      type="date"
+                      name="date"
+                      value={data.date}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Transaction Details */}
+                <div className="grid grid-cols-1 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Received From</label>
+                    <input
+                      type="text"
+                      name="receivedFrom"
+                      placeholder="e.g. Mr. John Doe"
+                      value={data.receivedFrom}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Towards</label>
+                    <input
+                      type="text"
+                      name="towards"
+                      placeholder="e.g. Donation for Education"
+                      value={data.towards}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Amount & Currency */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Amount</label>
+                    <input
+                      type="number"
+                      name="amount"
+                      step="0.01"
+                      min="0"
+                      value={data.amount}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Currency Symbol</label>
+                    <input
+                      type="text"
+                      name="currencySymbol"
+                      value={data.currencySymbol}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Payment Details */}
+                <div className="border-t border-gray-200 pt-6">
+                  <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-4">Payment Mode</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Mode</label>
+                      <select
+                        name="paymentMode"
+                        value={data.paymentMode}
+                        onChange={handleChange}
+                        className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm bg-white"
+                      >
+                        <option value="Cash">Cash</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="DD">DD</option>
+                        <option value="Transfer">Bank Transfer</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Cheque/DD/Ref No.</label>
+                      <input
+                        type="text"
+                        name="chequeDDNo"
+                        placeholder="Instrument Number"
+                        value={data.chequeDDNo}
+                        onChange={handleChange}
+                        className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Branch / Bank Name</label>
+                    <input
+                      type="text"
+                      name="branchOffice"
+                      placeholder="e.g. SBI, Main Branch"
+                      value={data.branchOffice}
+                      onChange={handleChange}
+                      className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 border p-2 text-sm"
+                    />
+                  </div>
+                </div>
+              </form>
+              
+              {/* Mobile Print Button */}
+              <div className="mt-6 md:hidden">
+                  <button
+                  onClick={onPrint}
+                  className="w-full py-3 px-6 rounded-lg text-white font-semibold bg-indigo-600 hover:bg-indigo-700 transition shadow-md"
+                >
+                  Print Voucher
+                </button>
+              </div>
+            </div>
+          );
+        };
+
+        const VoucherPreview = ({ data }) => {
+          const formattedDate = data.date ? new Date(data.date).toLocaleDateString('en-GB') : '____';
+          const amountInWords = numberToWords(data.amount || 0);
+
+          const isCash = data.paymentMode === 'Cash';
+          const isCheque = data.paymentMode === 'Cheque' || data.paymentMode === 'Transfer';
+          const isDD = data.paymentMode === 'DD';
+
+          const [scale, setScale] = useState(1);
+          const [contentHeight, setContentHeight] = useState(null);
+          const containerRef = useRef(null);
+          const voucherRef = useRef(null);
+
+          // Responsive scaling logic
+          useLayoutEffect(() => {
+            const handleResize = () => {
+              if (containerRef.current && voucherRef.current) {
+                const parentWidth = containerRef.current.offsetWidth;
+                if (parentWidth === 0) return;
+
+                const voucherWidth = 850; // Fixed width of the voucher
+                
+                // Scale calculation: Fit to parent if parent is smaller than voucher
+                const newScale = Math.min(parentWidth / voucherWidth, 1);
+                
+                setScale(newScale);
+                setContentHeight(voucherRef.current.offsetHeight);
+              }
+            };
+
+            handleResize();
+            window.addEventListener('resize', handleResize);
+            return () => window.removeEventListener('resize', handleResize);
+          }, [data, data.amount, data.paymentMode]); 
+
+          return (
+            <div ref={containerRef} className="w-full flex justify-center print:block print:w-full print:h-full print:overflow-visible overflow-hidden">
+              {/* Wrapper to handle height and width of scaled element in the DOM flow */}
+              <div 
+                style={{ 
+                  width: scale < 1 ? `${850 * scale}px` : '850px', 
+                  height: contentHeight ? `${contentHeight * scale}px` : 'auto',
+                  position: 'relative',
+                }}
+                className="print-container transition-all duration-200 ease-out origin-top"
+              >
+                <div 
+                  ref={voucherRef}
+                  className="print-reset w-[850px] min-w-[850px] bg-white text-black p-8 border-2 border-black origin-top-left shadow-2xl print:shadow-none"
+                  style={{ 
+                    fontFamily: "'Inter', sans-serif",
+                    transform: `scale(${scale})`,
+                  }}
+                >
+                  {/* Header Section */}
+                  <div className="flex justify-between items-start mb-4 border-b-2 border-black pb-3">
+                      <div className="flex items-center space-x-3 select-none">
+                          <div className="flex flex-col items-center justify-center border-2 border-black w-12 h-12 rounded-full">
+                              <span className="text-2xl font-black leading-none mt-0.5">S</span>
+                          </div>
+                          <div className="flex flex-col">
+                              <span className="font-black text-xl leading-none tracking-wider">SIF</span>
+                              <span className="text-xs font-bold tracking-widest uppercase">Receipt</span>
+                          </div>
+                      </div>
+                      <div className="text-right pt-1">
+                          <span className="text-xs font-bold border-2 border-black px-2 py-1 tracking-[0.2em] uppercase rounded-sm bg-gray-50">Original</span>
+                      </div>
+                  </div>
+
+                  {/* Organization Info */}
+                  <div className="text-center mb-6">
+                      <h1 className="text-3xl font-black uppercase tracking-tight text-black leading-none mb-2">
+                        {data.organizationName}
+                      </h1>
+                      <p className="text-xs text-black font-semibold uppercase tracking-wide leading-relaxed max-w-3xl mx-auto border-t border-black pt-2">
+                        {data.organizationAddress}
+                      </p>
+                  </div>
+
+                  {/* Title */}
+                  <div className="text-center relative mb-8">
+                      <div className="inline-block border-2 border-black py-1.5 px-8 bg-black text-white">
+                          <h2 className="text-xl font-bold uppercase tracking-[0.15em]">
+                              Receipt Voucher
+                          </h2>
+                      </div>
+                  </div>
+
+                  {/* Meta Row: Serial, Date, Amount */}
+                  <div className="flex justify-between items-end text-sm mb-8 border-b-2 border-black pb-4">
+                      <div className="flex items-center w-1/3">
+                          <span className="font-bold text-black whitespace-nowrap mr-2 text-base">Sl. No.:</span>
+                          <span className="text-red-600 font-bold text-xl font-mono">{data.serialNo || '____'}</span>
+                      </div>
+                      
+                      <div className="flex items-center justify-center w-1/3">
+                          <span className="font-bold text-black whitespace-nowrap mr-2 text-base">Date:</span>
+                          <span className="font-bold text-lg min-w-[120px] text-center border-b border-black">
+                            {formattedDate}
+                          </span>
+                      </div>
+
+                      <div className="flex items-center justify-end w-1/3">
+                          <span className="font-bold text-black whitespace-nowrap mr-3 text-base">Amount:</span>
+                          <div className="border-2 border-black px-4 py-1.5 flex items-center bg-gray-100 print:bg-transparent">
+                              <span className="text-xl font-black mr-1">{data.currencySymbol}</span>
+                              <span className="text-2xl font-black tracking-wide">
+                                {data.amount.toFixed(2)}
+                              </span>
+                          </div>
+                      </div>
+                  </div>
+
+                  {/* Content Rows - Enhanced clarity */}
+                  <div className="space-y-6 text-sm mb-8">
+                      
+                      {/* Received From */}
+                      <div className="flex flex-col">
+                          <div className="flex items-end w-full">
+                              <span className="font-bold text-black whitespace-nowrap mr-3 text-base w-36">Received From:</span>
+                              <div className="flex-grow border-b border-black relative top-1">
+                                  <span className="absolute bottom-1 left-2 font-bold text-lg text-black uppercase truncate w-full pr-4">
+                                    {data.receivedFrom}
+                                  </span>
+                              </div>
+                          </div>
+                      </div>
+
+                      {/* Towards */}
+                      <div className="flex flex-col">
+                          <div className="flex items-end w-full">
+                              <span className="font-bold text-black whitespace-nowrap mr-3 text-base w-36">Towards:</span>
+                              <div className="flex-grow border-b border-black relative top-1">
+                                  <span className="absolute bottom-1 left-2 font-bold text-lg text-black truncate w-full pr-4">
+                                    {data.towards}
+                                  </span>
+                              </div>
+                          </div>
+                      </div>
+
+                       {/* Sum of Rupees */}
+                       <div className="flex flex-col pt-2">
+                          <div className="flex items-end w-full">
+                              <span className="font-bold text-black whitespace-nowrap mr-3 text-base w-36">The sum of:</span>
+                              <div className="flex-grow border-b border-black relative top-1 bg-gray-50 print:bg-transparent">
+                                   <span className="absolute bottom-1 left-2 font-bold text-sm italic text-black w-full pr-4 leading-tight uppercase">
+                                    {amountInWords}
+                                  </span>
+                              </div>
+                          </div>
+                      </div>
+                  </div>
+
+                  {/* Payment Details Footer */}
+                  <div className="grid grid-cols-12 gap-6 text-sm mb-12">
+                      
+                      {/* Checkboxes - clearer borders */}
+                      <div className="col-span-3 border-2 border-black p-3 flex flex-col justify-center space-y-2">
+                          <div className="flex items-center space-x-3">
+                             <div className={`w-5 h-5 border-2 border-black flex items-center justify-center bg-white ${isCash ? 'bg-black text-white' : ''}`}>
+                                {isCash && <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={4} d="M5 13l4 4L19 7" /></svg>}
+                             </div>
+                             <span className="font-bold text-black">Cash</span>
+                          </div>
+                          <div className="flex items-center space-x-3">
+                             <div className={`w-5 h-5 border-2 border-black flex items-center justify-center bg-white ${isCheque ? 'bg-black text-white' : ''}`}>
+                                {isCheque && <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={4} d="M5 13l4 4L19 7" /></svg>}
+                             </div>
+                             <span className="font-bold text-black">Cheque</span>
+                          </div>
+                           <div className="flex items-center space-x-3">
+                             <div className={`w-5 h-5 border-2 border-black flex items-center justify-center bg-white ${isDD ? 'bg-black text-white' : ''}`}>
+                                {isDD && <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={4} d="M5 13l4 4L19 7" /></svg>}
+                             </div>
+                             <span className="font-bold text-black">DD</span>
+                          </div>
+                      </div>
+
+                      {/* Instrument Details */}
+                      <div className="col-span-9 flex flex-col justify-between py-1 space-y-4">
+                           <div className="flex items-end">
+                              <span className="font-bold text-black whitespace-nowrap mr-3">Cheque / DD No.:</span>
+                              <div className="flex-grow border-b border-black">
+                                  <span className="ml-2 font-bold text-base">{data.chequeDDNo}</span>
+                              </div>
+                           </div>
+                           <div className="flex items-end">
+                              <span className="font-bold text-black whitespace-nowrap mr-3">Branch / Bank:</span>
+                              <div className="flex-grow border-b border-black">
+                                  <span className="ml-2 font-bold text-base">{data.branchOffice}</span>
+                              </div>
+                           </div>
+                      </div>
+                  </div>
+
+                  {/* Signatures */}
+                  <div className="flex justify-between items-end mt-12 pt-6">
+                      <div className="text-center w-1/4">
+                          <div className="h-12"></div>
+                          <div className="border-t-2 border-black pt-2 text-xs font-bold uppercase tracking-widest">Receiver Signature</div>
+                      </div>
+                      <div className="text-center w-1/4">
+                           <div className="h-12"></div>
+                          <div className="border-t-2 border-black pt-2 text-xs font-bold uppercase tracking-widest">Accountant</div>
+                      </div>
+                      <div className="text-center w-1/4">
+                           <div className="h-12"></div>
+                          <div className="border-t-2 border-black pt-2 text-xs font-bold uppercase tracking-widest">Authorized Signatory</div>
+                      </div>
+                  </div>
+
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        const App = () => {
+          const [voucherData, setVoucherData] = useState(initialVoucherData);
+          const [isFullscreen, setIsFullscreen] = useState(false);
+
+          const handlePrint = () => {
+            window.print();
+          };
+
+          useEffect(() => {
+            const handleEsc = (e) => {
+              if (e.key === 'Escape') setIsFullscreen(false);
+            };
+            window.addEventListener('keydown', handleEsc);
+            return () => window.removeEventListener('keydown', handleEsc);
+          }, []);
+
+          return (
+            <div className="min-h-screen bg-slate-100 font-sans text-gray-900">
+              
+              {/* Header - Hidden on Print */}
+              <header className="bg-white border-b border-gray-200 shadow-sm no-print mb-8 sticky top-0 z-30">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                     <div className="bg-indigo-600 w-8 h-8 rounded-lg flex items-center justify-center shadow-sm">
+                        <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                     </div>
+                     <h1 className="text-xl font-bold text-gray-900 tracking-tight">S I F RECEIPT</h1>
+                  </div>
+                  <div className="flex items-center space-x-4">
+                     <p className="text-sm text-gray-500 hidden sm:block">Professional Receipt Generator</p>
+                     <button 
+                        onClick={handlePrint}
+                        className="sm:hidden p-2 text-indigo-600 hover:bg-indigo-50 rounded-full"
+                        title="Print"
+                     >
+                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                     </button>
+                  </div>
+                </div>
+              </header>
+
+              <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                  
+                  {/* Left Column: Form - Input First on Mobile */}
+                  <div className="lg:col-span-4 no-print order-1">
+                     <div className="lg:sticky lg:top-24">
+                       <VoucherForm 
+                         data={voucherData} 
+                         onChange={setVoucherData} 
+                         onPrint={handlePrint}
+                       />
+                       
+                       <div className="mt-6 bg-blue-50 border border-blue-100 rounded-lg p-4 text-sm text-blue-800 shadow-sm">
+                         <p className="font-semibold mb-1 flex items-center">
+                            <svg className="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" /></svg>
+                            Tips
+                         </p>
+                         <ul className="list-disc list-inside space-y-1 opacity-80 ml-1">
+                           <li>Details update automatically as you type.</li>
+                           <li>Amounts are converted to words instantly.</li>
+                           <li>Use <strong>Full Screen</strong> for a better view.</li>
+                         </ul>
+                       </div>
+                     </div>
+                  </div>
+
+                  {/* Right Column: Preview - Below Form on Mobile */}
+                  <div className="lg:col-span-8 print-only order-2">
+                    <div className="bg-gray-200/50 p-2 sm:p-4 lg:p-8 rounded-xl border border-gray-200 flex flex-col items-center justify-center shadow-inner print:shadow-none print:border-none print:bg-white print:p-0 print:block relative group transition-all">
+                       
+                       {/* Toolbar */}
+                       <div className="no-print w-full flex justify-between items-end mb-4 px-1">
+                           <div className="text-xs font-semibold text-gray-400 uppercase tracking-widest flex items-center">
+                              <span className="w-2 h-2 rounded-full bg-green-500 mr-2 animate-pulse"></span>
+                              Live Preview
+                           </div>
+                           <button 
+                             onClick={() => setIsFullscreen(true)}
+                             className="flex items-center gap-2 text-indigo-600 hover:text-indigo-800 text-sm font-semibold bg-white/60 hover:bg-white px-3 py-1.5 rounded-lg transition-all shadow-sm border border-transparent hover:border-gray-200"
+                           >
+                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
+                             Full Screen
+                           </button>
+                       </div>
+
+                       {/* The Preview Component */}
+                       <VoucherPreview data={voucherData} />
+                    </div>
+                  </div>
+
+                </div>
+              </main>
+
+              {/* Full Screen Modal */}
+              {isFullscreen && (
+                <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/95 backdrop-blur-md no-print animate-fade-in">
+                   {/* Modal Header */}
+                   <div className="flex justify-between items-center px-4 md:px-6 py-4 bg-slate-800/50 border-b border-slate-700/50 text-white shrink-0">
+                      <div className="flex items-center space-x-3">
+                          <div className="bg-indigo-500 p-2 rounded-lg hidden md:block">
+                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                          </div>
+                          <h2 className="text-lg md:text-xl font-bold tracking-tight">Voucher Preview</h2>
+                      </div>
+                      <div className="flex items-center space-x-3 md:space-x-4">
+                          <button 
+                            onClick={handlePrint}
+                            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-semibold transition shadow-lg hover:shadow-indigo-500/30 text-sm md:text-base"
+                          >
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                            <span className="hidden md:inline">Print Voucher</span>
+                            <span className="md:hidden">Print</span>
+                          </button>
+                          <button 
+                            onClick={() => setIsFullscreen(false)}
+                            className="text-slate-400 hover:text-white transition p-2 hover:bg-slate-700 rounded-full"
+                            title="Close Preview (Esc)"
+                          >
+                            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                          </button>
+                      </div>
+                   </div>
+
+                   {/* Modal Body */}
+                   <div 
+                     className="flex-1 overflow-y-auto p-4 md:p-12 flex items-start justify-center cursor-zoom-out"
+                     onClick={(e) => {
+                       if(e.target === e.currentTarget) setIsFullscreen(false);
+                     }}
+                   >
+                     <div className="cursor-default shadow-2xl shadow-black/50 rounded-sm w-full flex justify-center">
+                        <VoucherPreview data={voucherData} />
+                     </div>
+                   </div>
+                </div>
+              )}
+              
+              {/* Footer - Hidden on Print */}
+              <footer className="no-print mt-auto py-6 text-center text-sm text-gray-500 border-t border-gray-200 bg-white">
+                <p>&copy; {new Date().getFullYear()} SIF Receipt Generator. All rights reserved.</p>
+              </footer>
+            </div>
+          );
+        };
+
+        // Render
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
